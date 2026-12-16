@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Send channel to rasha.dev/youtube</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <p id="message" role="status">Looking for a channel…</p>
+
+    <form id="token-form" hidden>
+      <label for="token">Access token</label>
+      <input id="token" type="password" required />
+      <button type="submit">Save</button>
+    </form>
+
+    <form id="add-form" hidden>
+      <p id="channel"></p>
+      <label for="category">Category</label>
+      <select id="category"></select>
+      <label for="new-category" id="new-category-label" hidden>New category name</label>
+      <input id="new-category" type="text" hidden />
+      <button type="submit" id="submit">Add channel</button>
+    </form>
+
+    <a id="open" href="https://rasha.dev/youtube" target="_blank" rel="noopener">Open rasha.dev/youtube</a>
+
+    <script src="detect.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
