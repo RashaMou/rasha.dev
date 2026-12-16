@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Send channel to rasha.dev/youtube",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Adds the YouTube channel you are looking at to a category on rasha.dev/youtube.",
   "action": { "default_title": "Send channel to rasha.dev/youtube", "default_popup": "popup.html" },
   "permissions": ["activeTab", "scripting", "storage"],

@@ -57,7 +57,10 @@ export const prerender = true;
     async function api(path: string, method = "GET", body?: unknown) {
       const res = await fetch(API + path, {
         method,
-        headers: { Authorization: `Bearer ${localStorage.getItem("youtubeToken") ?? ""}` },
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("youtubeToken") ?? ""}`,
+          "Content-Type": "application/json",
+        },
         body: body ? JSON.stringify(body) : undefined,
       });
       if (res.status === 401) {
