@@ -1,0 +1,315 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+export const prerender = true;
+---
+
+<BaseLayout title="YouTube">
+  <div class="yt-wrapper">
+    <a class="back-link" href="/">👈</a>
+    <h1>📺 YouTube</h1>
+
+    <form id="token-form" hidden>
+      <label for="token-input">Access token</label>
+      <input id="token-input" type="password" autocomplete="current-password" required />
+      <button type="submit">Save</button>
+      <p id="token-error" class="error" hidden>That token was not accepted.</p>
+    </form>
+
+    <div id="app" hidden>
+      <nav id="tabs" class="tabs" aria-label="Categories"></nav>
+      <label class="toggle">
+        <input id="show-watched" type="checkbox" checked /> Show watched
+      </label>
+      <p id="status" class="status" role="status"></p>
+      <ul id="videos" class="videos"></ul>
+
+      <details class="channels">
+        <summary>Channels</summary>
+        <ul id="channels"></ul>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const API = "/youtube/api";
+    const $ = (id: string) => document.getElementById(id)!;
+    const el = (tag: string, props: Record<string, any> = {}, ...children: (Node | string)[]) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children);
+      return node;
+    };
+
+    type Video = {
+      id: string;
+      title: string;
+      published: string;
+      channelTitle: string;
+      category: string;
+      watched: boolean;
+    };
+    type Channel = { title: string; category: string };
+
+    let videos: Video[] = [];
+    let channels: Record<string, Channel> = {};
+    let category = decodeURIComponent(location.hash.slice(1)) || "all";
+
+    async function api(path: string, method = "GET", body?: unknown) {
+      const res = await fetch(API + path, {
+        method,
+        headers: { Authorization: `Bearer ${localStorage.getItem("youtubeToken") ?? ""}` },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.status === 401) {
+        askForToken(Boolean(localStorage.getItem("youtubeToken")));
+        throw new Error("unauthorized");
+      }
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return res.json();
+    }
+
+    function askForToken(rejected: boolean) {
+      $("app").hidden = true;
+      $("token-form").hidden = false;
+      $("token-error").hidden = !rejected;
+      $("token-input").focus();
+    }
+
+    function renderTabs() {
+      const names = [...new Set(Object.values(channels).map((c) => c.category))].sort();
+      if (category !== "all" && !names.includes(category)) category = "all";
+      const unwatched = (name: string) =>
+        videos.filter((v) => !v.watched && (name === "all" || v.category === name)).length;
+      $("tabs").replaceChildren(
+        ...["all", ...names].map((name) =>
+          el(
+            "button",
+            {
+              type: "button",
+              className: name === category ? "tab active" : "tab",
+              ariaPressed: String(name === category),
+              onclick: () => {
+                category = name;
+                history.replaceState(null, "", name === "all" ? location.pathname : `#${encodeURIComponent(name)}`);
+                render();
+              },
+            },
+            `${name} (${unwatched(name)})`
+          )
+        )
+      );
+    }
+
+    function renderVideos() {
+      const showWatched = ($("show-watched") as HTMLInputElement).checked;
+      const shown = videos.filter(
+        (v) => (category === "all" || v.category === category) && (showWatched || !v.watched)
+      );
+      $("status").textContent = shown.length
+        ? ""
+        : Object.keys(channels).length
+          ? "Nothing to watch here."
+          : "No channels yet. Add one with the browser extension.";
+      $("videos").replaceChildren(
+        ...shown.map((v) => {
+          const url = `https://www.youtube.com/watch?v=${v.id}`;
+          const open = () => !v.watched && setStatus(v, "watched");
+          const actions = v.watched
+            ? [
+                el("button", { type: "button", onclick: () => setStatus(v, "unwatched") }, "Mark unwatched"),
+                el("button", { type: "button", onclick: () => setStatus(v, "removed") }, "Remove"),
+              ]
+            : [el("button", { type: "button", onclick: () => setStatus(v, "watched") }, "Mark watched")];
+          return el(
+            "li",
+            { className: v.watched ? "video watched" : "video" },
+            el(
+              "a",
+              { href: url, target: "_blank", rel: "noopener", className: "thumb", onclick: open, tabIndex: -1, ariaHidden: "true" },
+              el("img", { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: "", loading: "lazy" })
+            ),
+            el("a", { href: url, target: "_blank", rel: "noopener", className: "title", onclick: open }, v.title),
+            el(
+              "p",
+              { className: "meta" },
+              `${v.channelTitle} · ${v.category} · ${new Date(v.published).toLocaleDateString()}`
+            ),
+            el("div", { className: "actions" }, ...actions)
+          );
+        })
+      );
+    }
+
+    function renderChannels() {
+      $("channels").replaceChildren(
+        ...Object.entries(channels)
+          .sort(([, a], [, b]) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title))
+          .map(([id, c]) =>
+            el(
+              "li",
+              {},
+              el("a", { href: `https://www.youtube.com/channel/${id}`, target: "_blank", rel: "noopener" }, c.title),
+              ` · ${c.category} `,
+              el(
+                "button",
+                {
+                  type: "button",
+                  onclick: async () => {
+                    if (!confirm(`Stop following ${c.title}?`)) return;
+                    await api(`/channels/${id}`, "DELETE");
+                    await load();
+                  },
+                },
+                "Remove"
+              )
+            )
+          )
+      );
+    }
+
+    function render() {
+      renderTabs();
+      renderVideos();
+      renderChannels();
+    }
+
+    async function setStatus(video: Video, status: "watched" | "unwatched" | "removed") {
+      // Update the page first so it feels instant, then save.
+      if (status === "removed") videos = videos.filter((v) => v !== video);
+      else video.watched = status === "watched";
+      render();
+      try {
+        await api(`/videos/${video.id}`, "PUT", { status });
+      } catch (err) {
+        $("status").textContent = "Could not save that change. Reload to see the saved state.";
+      }
+    }
+
+    async function load() {
+      $("status").textContent = "Loading…";
+      try {
+        const [c, v] = await Promise.all([api("/channels"), api("/videos")]);
+        channels = c.channels;
+        videos = v.videos;
+        $("token-form").hidden = true;
+        $("app").hidden = false;
+        render();
+      } catch (err) {
+        if ((err as Error).message !== "unauthorized") {
+          $("app").hidden = false;
+          $("status").textContent = "Could not load videos. Try reloading.";
+        }
+      }
+    }
+
+    $("token-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      localStorage.setItem("youtubeToken", ($("token-input") as HTMLInputElement).value.trim());
+      load();
+    });
+    $("show-watched").addEventListener("change", renderVideos);
+
+    if (localStorage.getItem("youtubeToken")) load();
+    else askForToken(false);
+  </script>
+
+  <style is:global>
+    .yt-wrapper {
+      margin: 0 auto;
+      width: min(1100px, 92%);
+    }
+    .yt-wrapper [hidden] {
+      display: none !important;
+    }
+    .yt-wrapper .back-link {
+      color: #444;
+    }
+    .yt-wrapper button,
+    .yt-wrapper input[type="password"] {
+      font: inherit;
+      font-size: 0.85rem;
+      color: white;
+      background: transparent;
+      border: 1px solid #5b4a80;
+      border-radius: 4px;
+      padding: 0.3rem 0.6rem;
+    }
+    .yt-wrapper button {
+      cursor: pointer;
+    }
+    .yt-wrapper button:hover,
+    .yt-wrapper .tab.active {
+      background: rgb(var(--accent));
+      border-color: rgb(var(--accent));
+    }
+    #token-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    .yt-wrapper .error {
+      flex-basis: 100%;
+      color: #ff8fa3;
+    }
+    .yt-wrapper .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .yt-wrapper .toggle,
+    .yt-wrapper .status,
+    .yt-wrapper .meta {
+      font-size: 0.85rem;
+      color: #b9b0cc;
+    }
+    .yt-wrapper .videos {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 1.5rem;
+      margin-top: 1.5rem;
+    }
+    .yt-wrapper .video {
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    .yt-wrapper .thumb {
+      display: block;
+      aspect-ratio: 16 / 9;
+      background: #2a2140;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .yt-wrapper .thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .yt-wrapper .video.watched .thumb,
+    .yt-wrapper .video.watched .title {
+      opacity: 0.45;
+    }
+    .yt-wrapper .meta {
+      margin: 0;
+    }
+    .yt-wrapper .actions {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: auto;
+    }
+    .yt-wrapper .channels {
+      margin-top: 3rem;
+    }
+    .yt-wrapper .channels summary {
+      cursor: pointer;
+    }
+    .yt-wrapper .channels ul {
+      list-style: none;
+    }
+  </style>
+</BaseLayout>
