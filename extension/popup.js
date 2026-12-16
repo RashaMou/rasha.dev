@@ -10,7 +10,7 @@ const say = (text) => ($("message").textContent = text);
 async function api(path, method = "GET", body) {
   const res = await fetch(API + path, {
     method,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401) throw new Error("unauthorized");
