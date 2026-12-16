@@ -114,12 +114,14 @@ export const prerender = true;
         ...shown.map((v) => {
           const url = `https://www.youtube.com/watch?v=${v.id}`;
           const open = () => !v.watched && setStatus(v, "watched");
-          const actions = v.watched
-            ? [
-                el("button", { type: "button", onclick: () => setStatus(v, "unwatched") }, "Mark unwatched"),
-                el("button", { type: "button", onclick: () => setStatus(v, "removed") }, "Remove"),
-              ]
-            : [el("button", { type: "button", onclick: () => setStatus(v, "watched") }, "Mark watched")];
+          const actions = [
+            el(
+              "button",
+              { type: "button", onclick: () => setStatus(v, v.watched ? "unwatched" : "watched") },
+              v.watched ? "Mark unwatched" : "Mark watched"
+            ),
+            el("button", { type: "button", onclick: () => setStatus(v, "removed") }, "Remove"),
+          ];
           return el(
             "li",
             { className: v.watched ? "video watched" : "video" },
